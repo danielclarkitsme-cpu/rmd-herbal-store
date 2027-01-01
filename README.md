@@ -17,7 +17,7 @@ Ye aapki website hai: **store + COD checkout + backend + admin dashboard**, sab 
 | Cloudflare Pages project `rmd-herbal` (GitHub `rmd-herbal-store`, branch `main`) | ✅ Live |
 | 10 products, prices, 20% first-order discount, coupons, pages, redirects | ✅ Live site par check kiye |
 | Netlify ki auto-builds | ✅ Band (ab Netlify ke credits kharch nahi honge) |
-| Domain `rmdherbal.org.in` Cloudflare me add | ✅ Taiyar (Shopify wali settings copy ki hain) – nameserver badalna baaki |
+| Domain `rmdherbal.org.in` Cloudflare me add | ✅ Shopify wali saari settings copy ki; GoDaddy me nameserver Cloudflare ke kar diye (1 Jan 2027) |
 
 ---
 
@@ -48,7 +48,7 @@ Dashboard → **Tools → Copy photos from Shopify**. Abhi photos Shopify ke ser
 ### 4. Domain rmdherbal.org.in jodiye
 Domain abhi **GoDaddy** par hai aur Shopify ki taraf point karta hai.
 
-**Step A – GoDaddy me nameserver badliye** (ye abhi bhi kar sakte hain, Shopify site chalti rahegi):
+**Step A – GoDaddy me nameserver badliye** ✅ *Ho gaya (1 Jan 2027). Neeche sirf jaankari ke liye hai.*
 1. GoDaddy → **My Products → rmdherbal.org.in → DNS → Nameservers → Change Nameservers**
 2. **"I'll use my own nameservers"** chuniye, purane hata kar ye 2 daaliye:
    - `bethany.ns.cloudflare.com`
