@@ -304,9 +304,8 @@ pages['contact.html'] = layout({
     <a data-email href="mailto:furqanmalik5600@gmail.com"><span>Email</span><b>furqanmalik5600@gmail.com</b></a>
   </div>
   <h2>Send us a message</h2>
-  <form class="panel" id="contact-form" name="contact" method="POST" data-netlify="true" netlify-honeypot="bot-field" style="max-width:620px">
-    <input type="hidden" name="form-name" value="contact">
-    <p class="hp"><label>Leave this empty <input name="bot-field"></label></p>
+  <form class="panel" id="contact-form" name="contact" method="POST" action="/api/contact" style="max-width:620px">
+    <p class="hp"><label>Leave this empty <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
     <div class="form-grid">
       <div class="field"><label for="c-name">Your name</label><input id="c-name" name="name" required maxlength="80"></div>
       <div class="field"><label for="c-phone">Mobile number</label><input id="c-phone" name="phone" inputmode="numeric" required maxlength="14"></div>

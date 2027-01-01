@@ -99,12 +99,13 @@
   async function poll() {
     if (!token || document.visibilityState !== 'visible') return;
     try {
-      const s = await api('stats');
-      setBadges(s.counts);
+      const s = await api('ping');
+      setBadges({ ...known.counts, new: s.newCount });
       if (known.latestId && s.latestId && s.latestId !== known.latestId) {
         beep();
-        const o = s.latest[0];
-        toast(`New order ${o ? o.id + ' – ' + rupees(o.total) : ''}`);
+        const r = await api('orders', { status: 'all', page: 1, pageSize: 5 }).catch(() => null);
+        const o = r && r.orders && r.orders[0];
+        toast(`New order ${o ? o.id + ' – ' + rupees(o.total) : s.latestId}`);
         if ('Notification' in window && Notification.permission === 'granted' && o) {
           try { new Notification('New order ' + o.id, { body: `${o.customer.name} · ${rupees(o.total)} · ${o.address.city}`, icon: '/assets/img/favicon.svg' }); } catch { /* */ }
         }
@@ -152,7 +153,7 @@
       <h1>Dashboard login</h1>
       <div class="f"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
       <button class="btn rose" type="submit">Log in</button>
-      <p class="muted small" style="margin:0">The password is the ADMIN_PASSWORD you set in Netlify.</p>
+      <p class="muted small" style="margin:0">The password is the ADMIN_PASSWORD you set in Cloudflare.</p>
     </form></div>`;
     $('#pw').focus();
     $('#login-form').addEventListener('submit', async (e) => {
@@ -180,7 +181,7 @@
     const notif = 'Notification' in window && Notification.permission !== 'granted';
     shell('dashboard', `
       <div class="top"><h1>Namaste 👋</h1><div class="btns">${notif ? '<button class="btn light" id="notif">Turn on order alerts</button>' : ''}<a class="btn rose" href="#orders">See all orders</a></div></div>
-      ${!s.config.email ? '<div class="alert warn">Email alerts are not set up yet. Add GMAIL_USER and GMAIL_APP_PASSWORD in Netlify (see the setup guide). Orders are still saved here.</div>' : ''}
+      ${!s.config.email ? '<div class="alert warn">Email alerts are not set up yet. Add GMAIL_APP_PASSWORD in Cloudflare (Settings → Variables and Secrets). Orders are still saved here.</div>' : ''}
       <div class="stats">
         <div class="stat"><a href="#orders"><div class="l">Today</div><div class="n">${s.today.orders}</div><div class="muted">${rupees(s.today.value)}</div></a></div>
         <div class="stat"><div class="l">Yesterday</div><div class="n">${s.yesterday.orders}</div><div class="muted">${rupees(s.yesterday.value)}</div></div>
@@ -256,13 +257,22 @@
     $('#clear')?.addEventListener('click', () => { st.q = ''; st.from = ''; st.to = ''; viewOrders(); });
     $('#prev')?.addEventListener('click', () => { st.page--; viewOrders(); });
     $('#next')?.addEventListener('click', () => { st.page++; viewOrders(); });
-    $('#export').addEventListener('click', async () => {
+    $('#export').addEventListener('click', async (e) => {
+      const btn = e.target;
+      btn.disabled = true;
       try {
-        const x = await api('exportCsv', st);
-        if (!x.count) return toast('No orders to download for this filter.', true);
-        download(`rmd-orders-${st.status}-${new Date().toISOString().slice(0, 10)}.csv`, x.csv, 'text/csv;charset=utf-8');
-        toast(`Downloaded ${x.count} orders`);
-      } catch (e) { fail(e); }
+        const settings = await getSettingsCached();
+        const orders = [];
+        for (let page = 1; page <= 200; page++) {
+          const x = await api('exportOrders', { ...st, page });
+          orders.push(...x.orders);
+          btn.textContent = `Preparing… ${orders.length}`;
+          if (page >= x.pages) break;
+        }
+        if (!orders.length) { toast('No orders to download for this filter.', true); return; }
+        download(`rmd-orders-${st.status}-${new Date().toISOString().slice(0, 10)}.csv`, buildCsv(orders, settings), 'text/csv;charset=utf-8');
+        toast(`Downloaded ${orders.length} orders`);
+      } catch (err) { fail(err); } finally { btn.disabled = false; btn.textContent = 'Download Excel (CSV)'; }
     });
     const updateBulk = () => {
       const n = $$('.sel:checked').length;
@@ -277,6 +287,37 @@
       if (!confirm(`Change ${ids.length} order(s) to "${sLabel(status)}"?`)) return;
       try { await api('bulkStatus', { ids, status }); toast('Updated'); viewOrders(); } catch (e) { fail(e); }
     });
+  }
+
+  // ---------------- CSV (works in Excel; columns match what Shiprocket asks for) ----------------
+  function csvCell(v) {
+    const t = String(v ?? '');
+    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  }
+  function buildCsv(orders, settings) {
+    const discreet = settings.useDiscreetName !== false;
+    const header = [
+      'Order ID', 'Order Date (IST)', 'Status', 'Payment Method', 'Customer Name', 'Mobile', 'Alternate Mobile', 'Email',
+      'Address Line 1', 'Address Line 2', 'Landmark', 'City', 'State', 'Pincode', 'Country',
+      'Product Name (on label)', 'Actual Product', 'SKU', 'Quantity', 'Unit Price', 'Line Total',
+      'Order Subtotal', 'Discount', 'Shipping', 'COD Fee', 'COD Amount To Collect',
+      'Weight (kg)', 'Length (cm)', 'Breadth (cm)', 'Height (cm)', 'Courier', 'AWB', 'Admin Note',
+    ];
+    const rows = [header.join(',')];
+    for (const o of orders) {
+      for (const i of o.items) {
+        const actual = `${i.title}${i.variant ? ' - ' + i.variant : ''}`;
+        rows.push([
+          o.id, when(o.createdAt), sLabel(o.status), 'COD', o.customer.name, o.customer.phone, o.customer.altPhone, o.customer.email,
+          o.address.line1, o.address.line2, o.address.landmark, o.address.city, o.address.state, o.address.pincode, 'India',
+          discreet ? settings.discreetName : actual, actual, `${i.sku}${i.variantId ? '-' + i.variantId : ''}`.toUpperCase(), i.qty, i.price, i.lineTotal,
+          o.subtotal, o.discount, o.shipping, o.codFee, o.total,
+          settings.parcelWeightKg, settings.parcelLength, settings.parcelBreadth, settings.parcelHeight,
+          o.tracking?.courier, o.tracking?.awb, o.adminNote,
+        ].map(csvCell).join(','));
+      }
+    }
+    return '\uFEFF' + rows.join('\r\n');
   }
 
   // ---------------- order detail ----------------
@@ -824,7 +865,7 @@
       <div class="grid2">
         <div class="cards">
           <div class="card"><h2>Copy photos from Shopify</h2>
-            <p>${shopifyLeft ? `<b>${shopifyLeft}</b> photos still load from Shopify. Copy them to Netlify <b>before</b> you close your Shopify store, or they may stop showing.` : 'All photos are saved on Netlify. Nothing to do.'}</p>
+            <p>${shopifyLeft ? `<b>${shopifyLeft}</b> photos still load from Shopify. Copy them to your own website <b>before</b> you close your Shopify store, or they may stop showing.` : 'All photos are saved on your website. Nothing to do.'}</p>
             ${shopifyLeft ? '<button class="btn rose" id="imp">Copy photos from Shopify</button> <span id="imp-msg" class="muted"></span>' : ''}
           </div>
           <div class="card"><h2>Backup</h2><p>Download all orders, customers, products and settings as one file. Keep a copy every week.</p><button class="btn" id="bk">Download backup</button></div>
@@ -832,16 +873,28 @@
         <div class="cards">
           <div class="card"><h2>Setup check</h2>
             <ul class="hist">
-              <li>${stats.config.email ? '✅' : '⚠️'} <span>Email alerts ${stats.config.email ? 'are set up' : 'are not set up (add GMAIL_USER and GMAIL_APP_PASSWORD in Netlify)'}</span></li>
+              <li>${stats.config.email ? '✅' : '⚠️'} <span>Email alerts ${stats.config.email ? 'are set up' : 'are not set up (add GMAIL_APP_PASSWORD in Cloudflare)'}</span></li>
               <li>${stats.config.shiprocket ? '✅' : '➖'} <span>Shiprocket ${stats.config.shiprocket ? 'is connected' : 'is not connected (optional; CSV download always works)'}</span></li>
-              <li>${shopifyLeft ? '⚠️' : '✅'} <span>${shopifyLeft ? 'Photos still on Shopify' : 'Photos on Netlify'}</span></li>
+              <li>${shopifyLeft ? '⚠️' : '✅'} <span>${shopifyLeft ? 'Photos still on Shopify' : 'Photos saved on your website'}</span></li>
             </ul>
             <div class="btns" style="margin-top:14px"><button class="btn light" id="te">Send a test email</button></div>
           </div>
         </div>
       </div>`);
     $('#bk').addEventListener('click', async () => {
-      try { const x = await api('backup'); download(`rmd-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(x.backup, null, 1), 'application/json'); toast('Backup downloaded'); } catch (e) { fail(e); }
+      try {
+        const meta = await api('backup', { part: 'meta' });
+        const out = { exportedAt: new Date().toISOString(), settings: meta.settings, products: meta.products, coupons: meta.coupons, messages: meta.messages, orders: [], customers: [] };
+        for (const part of ['orders', 'customers']) {
+          for (let page = 1; page <= 500; page++) {
+            const x = await api('backup', { part, page });
+            out[part].push(...x.items);
+            if (!x.more) break;
+          }
+        }
+        download(`rmd-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(out, null, 1), 'application/json');
+        toast(`Backup downloaded (${out.orders.length} orders)`);
+      } catch (e) { fail(e); }
     });
     $('#te').addEventListener('click', async () => { try { const x = await api('testEmail'); toast('Test email sent to ' + x.to); } catch (e) { fail(e); } });
     $('#imp')?.addEventListener('click', async (e) => {

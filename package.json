@@ -1,17 +1,16 @@
 {
   "name": "rmd-herbal-store",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "RMD Herbal COD store for Netlify (static site + Netlify Functions + Netlify Blobs)",
+  "description": "RMD Herbal COD store on Cloudflare Pages (static site + Pages Functions + D1)",
   "scripts": {
     "build:pages": "node tools/build-pages.mjs",
+    "dev": "npx wrangler@4 pages dev --port 8788",
     "test": "node tests/run-tests.mjs"
   },
   "dependencies": {
-    "@netlify/blobs": "^11.1.15",
-    "@netlify/cache": "^4.2.5",
-    "nodemailer": "^7.0.0"
+    "worker-mailer": "^1.2.1"
   },
   "engines": {
     "node": ">=20"

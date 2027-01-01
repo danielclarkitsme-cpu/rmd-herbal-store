@@ -677,13 +677,14 @@
       const btn = form.querySelector('button[type=submit]');
       btn.disabled = true;
       try {
-        const body = new URLSearchParams(new FormData(form)).toString();
-        const r = await fetch('/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
-        if (!r.ok) throw new Error();
+        const body = JSON.stringify(Object.fromEntries(new FormData(form).entries()));
+        const r = await fetch('/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) throw new Error(j.error || '');
         form.innerHTML = '<p style="font-weight:700;color:var(--ok)">Thank you. We got your message and will reply soon.</p>';
-      } catch {
+      } catch (err) {
         btn.disabled = false;
-        alertBox(form, 'Message could not be sent. Please WhatsApp us instead.');
+        alertBox(form, (err && err.message) || 'Message could not be sent. Please WhatsApp us instead.');
       }
     });
   };

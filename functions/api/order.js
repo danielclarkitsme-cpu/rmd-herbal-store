@@ -1,13 +1,8 @@
-import { getCatalog, getSettings, getCoupons, quote, saveCatalog } from '../lib/catalog.mjs';
-import { validateCustomer, checkLimits, bumpIp, nextOrderNumber, newOrderShell, saveNewOrder, updateOrder, getOrder } from '../lib/orders.mjs';
-import { ownerEmail, customerEmail, sendMail } from '../lib/mail.mjs';
-import { updateJSON, getJSON, setJSON } from '../lib/db.mjs';
-import { handle, json, readBody, fail, clientIp, HttpError, clean } from '../lib/util.mjs';
-import { purgeCache } from '@netlify/cache';
-
-function siteUrl(req) {
-  return process.env.URL || new URL(req.url).origin;
-}
+import { getCatalog, getSettings, getCoupons, quote } from '../../lib/catalog.mjs';
+import { validateCustomer, checkLimits, bumpIp, nextOrderNumber, newOrderShell, saveNewOrder, updateOrder, getOrder } from '../../lib/orders.mjs';
+import { ownerEmail, customerEmail, sendMail } from '../../lib/mail.mjs';
+import { updateJSON, getJSON, setJSON, cleanupExpired } from '../../lib/db.mjs';
+import { handle, json, readBody, fail, clientIp, HttpError, clean } from '../../lib/util.mjs';
 
 function publicOrder(o) {
   return {
@@ -27,8 +22,21 @@ function publicOrder(o) {
   };
 }
 
-export default handle(async (req, context) => {
-  if (req.method !== 'POST') return fail('Use POST', 405);
+async function sendOrderEmails(order, settings, siteUrl) {
+  const to = settings.notifyEmail || settings.email;
+  const jobs = [];
+  if (to) jobs.push(sendMail({ to, ...ownerEmail(order, siteUrl), replyTo: order.customer.email || undefined }).then((r) => ['owner', r]));
+  if (order.customer.email) {
+    jobs.push(sendMail({ to: order.customer.email, ...customerEmail(order, settings, siteUrl), replyTo: settings.email }).then((r) => ['customer', r]));
+  }
+  const results = await Promise.all(jobs);
+  const state = {};
+  for (const [who, r] of results) state[who] = r.ok ? 'sent' : 'failed: ' + String(r.error || '').slice(0, 120);
+  if (!to) state.owner = 'failed: no notify email set';
+  await updateOrder(order.id, { email: state }, 'system').catch((e) => console.error('email state', e));
+}
+
+export const onRequestPost = handle(async (req, context) => {
   const body = await readBody(req, 60_000);
 
   // Bots fill hidden fields; people don't.
@@ -50,18 +58,17 @@ export default handle(async (req, context) => {
   const { customer, address, errors } = validateCustomer(body);
   if (Object.keys(errors).length) return json({ ok: false, error: 'Please check the highlighted fields.', fields: errors }, 400);
 
-  const ip = clientIp(req, context);
+  const ip = clientIp(req);
   await checkLimits({ phone: customer.phone, pincode: address.pincode, ip, settings });
 
   const q = await quote({ items: body.items, phone: customer.phone, coupon: body.coupon }, { products, settings, coupons });
   if (q.minOrderError) return fail(q.minOrderError, 400);
 
-  // If the customer's screen showed a different total (price changed in the meantime), stop and show the new total.
   if (body.expectedTotal !== undefined && Math.round(Number(body.expectedTotal)) !== q.total) {
     return json({ ok: false, error: `The total changed to ₹${q.total}. Please check and place the order again.`, quote: q, priceChanged: true }, 409);
   }
 
-  // Reduce stock only for products where you have entered a stock number.
+  // Reduce stock only for products where a stock number is entered.
   const counted = q.lines.filter((l) => typeof products.find((p) => p.handle === l.handle)?.stock === 'number');
   if (counted.length) {
     await updateJSON('catalog/products', (list) => {
@@ -74,34 +81,20 @@ export default handle(async (req, context) => {
       }
       return list;
     });
-    try { await purgeCache({ tags: ['products'] }); } catch { /* local test or no token */ }
   }
 
   const number = await nextOrderNumber();
   const order = newOrderShell({ number, customer, address, q, note: body.note, ip, ua: req.headers.get('user-agent') });
   await saveNewOrder(order);
   await bumpIp(ip);
-  if (clientToken) await setJSON(`tok/${clientToken}`, { id: order.id, at: Date.now() });
+  if (clientToken) await setJSON(`tok/${clientToken}`, { id: order.id }, 2 * 86400000);
 
-  // Emails: order is already saved, so a mail problem never loses the order.
-  const url = siteUrl(req);
-  const to = settings.notifyEmail || process.env.NOTIFY_EMAIL || process.env.GMAIL_USER;
-  const mails = [];
-  if (to) {
-    const m = ownerEmail(order, url);
-    mails.push(sendMail({ to, ...m, replyTo: order.customer.email || undefined }).then((r) => ['owner', r]));
-  }
-  if (order.customer.email) {
-    const m = customerEmail(order, settings, url);
-    mails.push(sendMail({ to: order.customer.email, ...m, replyTo: settings.email }).then((r) => ['customer', r]));
-  }
-  const results = await Promise.all(mails);
-  const emailState = {};
-  for (const [who, r] of results) emailState[who] = r.ok ? 'sent' : 'failed: ' + (r.error || '').slice(0, 120);
-  if (!to) emailState.owner = 'failed: no notify email set';
-  await updateOrder(order.id, { email: emailState }, 'system').catch(() => {});
+  // Emails go out after the customer already sees "Order placed".
+  const siteUrl = new URL(req.url).origin;
+  const emailJob = sendOrderEmails(order, settings, siteUrl);
+  if (context.waitUntil) context.waitUntil(emailJob);
+  else await emailJob;
+  if (Math.random() < 0.05 && context.waitUntil) context.waitUntil(cleanupExpired().catch(() => {}));
 
   return json({ ok: true, order: publicOrder(order) });
 });
-
-export const config = { path: '/api/order' };

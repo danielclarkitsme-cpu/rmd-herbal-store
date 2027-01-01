@@ -1,141 +1,38 @@
 // Everything the admin dashboard does goes through this one endpoint: POST /api/admin { action, ... }
-import { createHash } from 'node:crypto';
-import { purgeCache } from '@netlify/cache';
-import { db, getJSON, setJSON, updateJSON, listKeys } from '../lib/db.mjs';
-import { getCatalog, getSettings, getCoupons } from '../lib/catalog.mjs';
-import { DEFAULT_SETTINGS, SEED_CATEGORIES } from '../lib/seed.mjs';
+import { getJSON, setJSON, updateJSON, all, first, putImage, imageExists, readCustomer, updateCustomer } from '../../lib/db.mjs';
+import { getCatalog, getSettings, getCoupons } from '../../lib/catalog.mjs';
+import { DEFAULT_SETTINGS, SEED_CATEGORIES } from '../../lib/seed.mjs';
 import {
-  STATUSES, STATUS_IDS, getOrder, updateOrder, deleteOrder, orderIds, loadOrders, countByStatus, lastDays, statusLabel,
-} from '../lib/orders.mjs';
-import { signToken, requireAdmin, checkPassword } from '../lib/auth.mjs';
-import { mailConfigured, sendMail, ownerEmail } from '../lib/mail.mjs';
-import { shiprocketConfigured, pushOrder } from '../lib/shiprocket.mjs';
-import { handle, json, readBody, fail, clientIp, HttpError, clean, normPhone, isPhone, istDay, istPretty, slugify, randomId } from '../lib/util.mjs';
+  STATUSES, STATUS_IDS, getOrder, updateOrder, deleteOrder, listOrders, countByStatus, lastDays, dayTotals, chartCounts,
+  cashOnTheWay, latestOrders, latestPing,
+} from '../../lib/orders.mjs';
+import { signToken, requireAdmin, checkPassword } from '../../lib/auth.mjs';
+import { mailConfigured, sendMail, ownerEmail } from '../../lib/mail.mjs';
+import { shiprocketConfigured, pushOrder } from '../../lib/shiprocket.mjs';
+import { env } from '../../lib/env.mjs';
+import { handle, json, readBody, fail, clientIp, HttpError, clean, normPhone, isPhone, istDay, slugify, randomId, b64ToBytes } from '../../lib/util.mjs';
 
-const purge = async () => {
-  try { await purgeCache({ tags: ['products'] }); } catch { /* not on Netlify */ }
-};
-
-// ---------------- orders ----------------
-async function listOrders({ status = 'all', page = 1, pageSize = 30, q = '', from = '', to = '' }) {
-  page = Math.max(1, Number(page) || 1);
-  pageSize = Math.min(100, Math.max(5, Number(pageSize) || 30));
-  const query = clean(q, 80);
-  let ids;
-  if (query) {
-    const digits = query.replace(/\D/g, '');
-    if (/^(rmd)?\s*\d{3,7}$/i.test(query)) {
-      const o = await getOrder('RMD' + digits);
-      return { orders: o ? [o] : [], total: o ? 1 : 0, page: 1, pages: 1 };
-    }
-    if (isPhone(normPhone(query))) {
-      const c = await getJSON(`cust/${normPhone(query)}`);
-      ids = c?.orders || [];
-    } else {
-      const recent = await loadOrders((await orderIds('idx/all/')).slice(0, 600));
-      const needle = query.toLowerCase();
-      const hits = recent.filter((o) =>
-        [o.customer.name, o.customer.email, o.address.city, o.address.pincode, o.tracking?.awb].join(' ').toLowerCase().includes(needle)
-      );
-      return { orders: hits.slice(0, 100), total: hits.length, page: 1, pages: 1 };
-    }
-  } else if (from || to) {
-    const days = dayRange(from, to);
-    const sets = await Promise.all(days.map((d) => orderIds(`idx/d/${d}/`)));
-    ids = sets.flat();
-    if (status !== 'all') {
-      const inStatus = new Set(await orderIds(`idx/s/${status}/`));
-      ids = ids.filter((id) => inStatus.has(id));
-    }
-    ids.sort((a, b) => Number(b.replace(/\D/g, '')) - Number(a.replace(/\D/g, '')));
-  } else {
-    ids = await orderIds(status === 'all' ? 'idx/all/' : `idx/s/${status}/`);
-  }
-  const total = ids.length;
-  const slice = ids.slice((page - 1) * pageSize, page * pageSize);
-  let orders = await loadOrders(slice);
-  if (query && status !== 'all') orders = orders.filter((o) => o.status === status);
-  return { orders, total, page, pages: Math.max(1, Math.ceil(total / pageSize)) };
-}
-
-function dayRange(from, to) {
-  const start = /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : istDay(new Date(Date.now() - 29 * 86400000));
-  const end = /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : istDay();
-  const out = [];
-  let d = new Date(start + 'T00:00:00Z');
-  const stop = new Date(end + 'T00:00:00Z');
-  while (d <= stop && out.length < 400) {
-    out.push(d.toISOString().slice(0, 10));
-    d = new Date(d.getTime() + 86400000);
-  }
-  return out;
-}
-
+// ---------------- dashboard numbers ----------------
 async function stats() {
-  const today = istDay();
-  const yesterday = istDay(new Date(Date.now() - 86400000));
   const days = lastDays(14);
-  const [counts, perDay, shippedIds, latestIds] = await Promise.all([
-    countByStatus(),
-    Promise.all(days.map(async (d) => ({ day: d, ids: await orderIds(`idx/d/${d}/`) }))),
-    orderIds('idx/s/shipped/'),
-    orderIds('idx/all/'),
+  const today = days[days.length - 1];
+  const yesterday = days[days.length - 2];
+  const [counts, t, y, cash, chart, latest] = await Promise.all([
+    countByStatus(), dayTotals(today), dayTotals(yesterday), cashOnTheWay(), chartCounts(days), latestOrders(8),
   ]);
-  const todayIds = perDay.find((x) => x.day === today)?.ids || [];
-  const yIds = perDay.find((x) => x.day === yesterday)?.ids || [];
-  const [todayOrders, yOrders, shipped, latest] = await Promise.all([
-    loadOrders(todayIds),
-    loadOrders(yIds),
-    loadOrders(shippedIds.slice(0, 300)),
-    loadOrders(latestIds.slice(0, 8)),
-  ]);
-  const value = (list) => list.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0);
   const delivered = counts.delivered || 0;
   const rto = counts.rto || 0;
   return {
     counts,
-    today: { orders: todayOrders.length, value: value(todayOrders) },
-    yesterday: { orders: yOrders.length, value: value(yOrders) },
-    cashOnTheWay: value(shipped),
+    today: t,
+    yesterday: y,
+    cashOnTheWay: cash,
     rtoRate: delivered + rto ? Math.round((rto / (delivered + rto)) * 100) : 0,
-    chart: perDay.map((x) => ({ day: x.day, orders: x.ids.length })),
+    chart,
     latest,
-    latestId: latestIds[0] || '',
-    config: { email: mailConfigured() || process.env.MAIL_DRY_RUN === '1', shiprocket: shiprocketConfigured() },
+    latestId: latest[0]?.id || '',
+    config: { email: mailConfigured() || env().MAIL_DRY_RUN === '1', shiprocket: shiprocketConfigured() },
   };
-}
-
-function csvCell(v) {
-  const s = String(v ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
-async function exportCsv(params, settings) {
-  const { orders } = await listOrders({ ...params, page: 1, pageSize: 100000 });
-  const all = params.q ? orders : orders;
-  const discreet = settings.useDiscreetName !== false;
-  const header = [
-    'Order ID', 'Order Date (IST)', 'Status', 'Payment Method', 'Customer Name', 'Mobile', 'Alternate Mobile', 'Email',
-    'Address Line 1', 'Address Line 2', 'Landmark', 'City', 'State', 'Pincode', 'Country',
-    'Product Name (on label)', 'Actual Product', 'SKU', 'Quantity', 'Unit Price', 'Line Total',
-    'Order Subtotal', 'Discount', 'Shipping', 'COD Fee', 'COD Amount To Collect',
-    'Weight (kg)', 'Length (cm)', 'Breadth (cm)', 'Height (cm)', 'Courier', 'AWB', 'Admin Note',
-  ];
-  const rows = [header.join(',')];
-  for (const o of all) {
-    for (const i of o.items) {
-      rows.push([
-        o.id, istPretty(o.createdAt), statusLabel(o.status), 'COD', o.customer.name, o.customer.phone, o.customer.altPhone, o.customer.email,
-        o.address.line1, o.address.line2, o.address.landmark, o.address.city, o.address.state, o.address.pincode, 'India',
-        discreet ? settings.discreetName : `${i.title}${i.variant ? ' - ' + i.variant : ''}`, `${i.title}${i.variant ? ' - ' + i.variant : ''}`,
-        `${i.sku}${i.variantId ? '-' + i.variantId : ''}`.toUpperCase(), i.qty, i.price, i.lineTotal,
-        o.subtotal, o.discount, o.shipping, o.codFee, o.total,
-        settings.parcelWeightKg, settings.parcelLength, settings.parcelBreadth, settings.parcelHeight,
-        o.tracking?.courier, o.tracking?.awb, o.adminNote,
-      ].map(csvCell).join(','));
-    }
-  }
-  return { csv: '\uFEFF' + rows.join('\r\n'), count: all.length };
 }
 
 // ---------------- products ----------------
@@ -187,6 +84,7 @@ function cleanProduct(input, existing = {}) {
 }
 
 async function saveProduct(input) {
+  await getCatalog(); // makes sure the starting catalog exists
   let saved;
   await updateJSON('catalog/products', (list) => {
     const idx = list.findIndex((p) => p.id === input.id);
@@ -198,7 +96,6 @@ async function saveProduct(input) {
     else list.push({ ...saved, sort: saved.sort === 999 ? list.length + 1 : saved.sort });
     return list;
   }, []);
-  await purge();
   return saved;
 }
 
@@ -206,24 +103,28 @@ async function saveProduct(input) {
 function parseDataUrl(dataUrl) {
   const m = /^data:(image\/(webp|jpeg|png));base64,(.+)$/.exec(String(dataUrl || ''));
   if (!m) throw new HttpError('Please upload a JPG, PNG or WEBP photo.');
-  const bytes = Buffer.from(m[3], 'base64');
-  if (bytes.length > 2_500_000) throw new HttpError('Photo is too big. Please use a photo under 2.5 MB.');
-  return { type: m[1], ext: m[2] === 'jpeg' ? 'jpg' : m[2], buf: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) };
+  const bytes = b64ToBytes(m[3]);
+  if (bytes.length > 1_800_000) throw new HttpError('Photo is too big. Please use a smaller photo.');
+  return { type: m[1], ext: m[2] === 'jpeg' ? 'jpg' : m[2], bytes };
 }
 
 async function uploadImage({ dataUrl, smallDataUrl }) {
   const big = parseDataUrl(dataUrl);
   const name = `p-${randomId(14)}`;
-  await db().set(`img/${name}.${big.ext}`, big.buf, { metadata: { type: big.type } });
+  await putImage(`${name}.${big.ext}`, big.type, big.bytes);
   if (smallDataUrl) {
     const sm = parseDataUrl(smallDataUrl);
-    // small copy for product cards; same extension so the site can find it
-    await db().set(`img/${name}-sm.${big.ext}`, sm.buf, { metadata: { type: sm.type } });
+    await putImage(`${name}-sm.${big.ext}`, sm.type, sm.bytes);
   }
   return { url: `/img/${name}.${big.ext}` };
 }
 
 const isShopify = (u) => typeof u === 'string' && u.startsWith('https://cdn.shopify.com/');
+
+async function sha1hex(s) {
+  const d = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 async function importImages() {
   const [products, settings] = await Promise.all([getCatalog(), getSettings()]);
@@ -231,45 +132,45 @@ async function importImages() {
   for (const p of products) for (const u of p.images || []) if (isShopify(u)) urls.add(u);
   for (const k of ['founderImage', 'heroImage']) if (isShopify(settings[k])) urls.add(settings[k]);
   const todo = [...urls];
-  const batch = todo.slice(0, 4);
-  const map = {};
+  const batch = todo.slice(0, 3);
+  const ok = {};
   const errors = [];
   await Promise.all(
     batch.map(async (u) => {
-      const name = `s-${createHash('sha1').update(u).digest('hex').slice(0, 16)}`;
+      const base = `s-${(await sha1hex(u)).slice(0, 16)}`;
       try {
         const accept = { accept: 'image/webp,image/*;q=0.8' };
         const res = await fetch(`${u}?width=1100`, { headers: accept });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const type = (res.headers.get('content-type') || 'image/jpeg').split(';')[0];
         const ext = type.includes('webp') ? 'webp' : type.includes('png') ? 'png' : type.includes('avif') ? 'avif' : 'jpg';
-        await db().set(`img/${name}.${ext}`, await res.arrayBuffer(), { metadata: { type, from: u } });
+        await putImage(`${base}.${ext}`, type, new Uint8Array(await res.arrayBuffer()));
         const small = await fetch(`${u}?width=520`, { headers: accept }).catch(() => null);
         if (small && small.ok) {
           const stype = (small.headers.get('content-type') || type).split(';')[0];
-          await db().set(`img/${name}-sm.${ext}`, await small.arrayBuffer(), { metadata: { type: stype, from: u } });
+          await putImage(`${base}-sm.${ext}`, stype, new Uint8Array(await small.arrayBuffer()));
         }
-        map[u] = `/img/${name}.${ext}`;
+        ok[u] = `/img/${base}.${ext}`;
       } catch (err) {
         errors.push(`${u.split('/').pop()}: ${err.message}`);
-        map[u] = null;
       }
     })
   );
-  const ok = Object.fromEntries(Object.entries(map).filter(([, v]) => v));
   if (Object.keys(ok).length) {
     await updateJSON('catalog/products', (list) => {
       for (const p of list) p.images = (p.images || []).map((u) => ok[u] || u);
       return list;
     });
     await updateJSON('settings', (s) => {
-      for (const k of ['founderImage', 'heroImage']) if (ok[s[k] || settings[k]]) s[k] = ok[s[k] || settings[k]];
+      for (const k of ['founderImage', 'heroImage']) {
+        const cur = s[k] || settings[k];
+        if (ok[cur]) s[k] = ok[cur];
+      }
       return s;
     }, {});
-    await purge();
   }
-  const failedAll = batch.length > 0 && Object.keys(ok).length === 0;
-  return { done: Object.keys(ok).length, remaining: todo.length - Object.keys(ok).length, errors, stop: failedAll };
+  const done = Object.keys(ok).length;
+  return { done, remaining: todo.length - done, errors, stop: batch.length > 0 && done === 0 };
 }
 
 // ---------------- settings & coupons ----------------
@@ -327,72 +228,68 @@ function cleanCoupons(list) {
 
 // ---------------- customers ----------------
 async function listCustomers({ page = 1, q = '' }) {
-  const keys = await listKeys('cust/');
-  const all = (await Promise.all(keys.map((k) => getJSON(k)))).filter(Boolean);
-  const needle = clean(q, 60).toLowerCase();
-  let list = needle ? all.filter((c) => `${c.name} ${c.phone} ${c.city}`.toLowerCase().includes(needle)) : all;
-  list.sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
   const pageSize = 50;
   page = Math.max(1, Number(page) || 1);
-  return {
-    customers: list.slice((page - 1) * pageSize, page * pageSize).map((c) => ({
-      phone: c.phone, name: c.name, city: c.city, state: c.state, email: c.email, orders: (c.orders || []).length, placed: c.placed || 0,
-      firstAt: c.firstAt, lastAt: c.lastAt, blocked: Boolean(c.blocked), orderIds: (c.orders || []).slice(0, 10),
-    })),
-    total: list.length,
-    pages: Math.max(1, Math.ceil(list.length / pageSize)),
-    page,
-  };
+  const needle = clean(q, 60).toLowerCase().replace(/[%_]/g, '');
+  const w = needle ? 'WHERE search LIKE ?' : '';
+  const args = needle ? ['%' + needle + '%'] : [];
+  const total = (await first(`SELECT COUNT(*) AS n FROM customers ${w}`, ...args))?.n || 0;
+  const rows = await all(`SELECT data FROM customers ${w} ORDER BY last_at DESC LIMIT ? OFFSET ?`, ...args, pageSize, (page - 1) * pageSize);
+  const customers = rows.map((r) => JSON.parse(r.data)).map((c) => ({
+    phone: c.phone, name: c.name, city: c.city, state: c.state, email: c.email, orders: (c.orders || []).length, placed: c.placed || 0,
+    firstAt: c.firstAt, lastAt: c.lastAt, blocked: Boolean(c.blocked), orderIds: (c.orders || []).slice(0, 10),
+  }));
+  return { customers, total, pages: Math.max(1, Math.ceil(total / pageSize)), page };
 }
 
 // ---------------- main ----------------
-export default handle(async (req, context) => {
-  if (req.method !== 'POST') return fail('Use POST', 405);
-  const body = await readBody(req);
+export const onRequestPost = handle(async (req) => {
+  const body = await readBody(req, 6_000_000);
   const action = body.action;
 
   if (action === 'login') {
-    await checkPassword(body.password, clientIp(req, context));
-    return json({ ok: true, token: signToken() });
+    await checkPassword(body.password, clientIp(req));
+    return json({ ok: true, token: await signToken() });
   }
 
-  requireAdmin(req);
-  const settings = await getSettings();
+  await requireAdmin(req);
 
   switch (action) {
     case 'check':
       return json({ ok: true });
+    case 'ping':
+      return json({ ok: true, ...(await latestPing()) });
     case 'stats':
       return json({ ok: true, ...(await stats()) });
     case 'orders':
       return json({ ok: true, statuses: STATUSES, ...(await listOrders(body)) });
+    case 'exportOrders': {
+      const r = await listOrders({ ...body, pageSize: 100 });
+      return json({ ok: true, ...r });
+    }
     case 'order': {
       const o = await getOrder(body.id);
       if (!o) return fail('Order not found', 404);
-      const cust = await getJSON(`cust/${o.customer.phone}`);
+      const cust = await readCustomer(o.customer.phone);
       return json({ ok: true, order: o, customer: cust ? { placed: cust.placed, orders: cust.orders?.length || 0, blocked: cust.blocked } : null, statuses: STATUSES });
     }
-    case 'updateOrder': {
-      const o = await updateOrder(clean(body.id, 20), body.changes || {});
-      return json({ ok: true, order: o });
-    }
+    case 'updateOrder':
+      return json({ ok: true, order: await updateOrder(clean(body.id, 20), body.changes || {}) });
     case 'bulkStatus': {
-      const ids = (body.ids || []).slice(0, 200).map((x) => clean(x, 20));
+      const ids = (body.ids || []).slice(0, 100).map((x) => clean(x, 20));
       if (!STATUS_IDS.includes(body.status)) return fail('Unknown status');
-      const done = [];
-      for (const id of ids) { await updateOrder(id, { status: body.status }); done.push(id); }
-      return json({ ok: true, done });
+      for (const id of ids) await updateOrder(id, { status: body.status });
+      return json({ ok: true, done: ids });
     }
     case 'deleteOrder':
       await deleteOrder(clean(body.id, 20));
       return json({ ok: true });
-    case 'exportCsv':
-      return json({ ok: true, ...(await exportCsv(body, settings)) });
     case 'resendEmail': {
       const o = await getOrder(body.id);
       if (!o) return fail('Order not found', 404);
-      const to = settings.notifyEmail || process.env.GMAIL_USER;
-      const r = await sendMail({ to, ...ownerEmail(o, process.env.URL || new URL(req.url).origin) });
+      const settings = await getSettings();
+      const to = settings.notifyEmail || settings.email;
+      const r = await sendMail({ to, ...ownerEmail(o, new URL(req.url).origin) });
       await updateOrder(o.id, { email: { owner: r.ok ? 'sent' : 'failed: ' + r.error } }, 'system');
       return r.ok ? json({ ok: true }) : fail('Email failed: ' + r.error, 502);
     }
@@ -400,19 +297,18 @@ export default handle(async (req, context) => {
       const o = await getOrder(body.id);
       if (!o) return fail('Order not found', 404);
       if (o.shiprocket?.orderId && !body.force) return fail('This order is already in Shiprocket (ID ' + o.shiprocket.orderId + ').', 409);
-      const sr = await pushOrder(o, settings);
+      const sr = await pushOrder(o, await getSettings());
       const updated = await updateOrder(o.id, { shiprocket: sr, status: o.status === 'new' ? 'confirmed' : undefined }, 'admin');
       return json({ ok: true, order: updated, shiprocket: sr });
     }
     case 'products': {
-      const products = await getCatalog();
+      const [products, settings] = await Promise.all([getCatalog(), getSettings()]);
       return json({ ok: true, products: [...products].sort((a, b) => (a.sort ?? 999) - (b.sort ?? 999)), categories: settings.categories });
     }
     case 'saveProduct':
       return json({ ok: true, product: await saveProduct(body.product || {}) });
     case 'deleteProduct':
       await updateJSON('catalog/products', (list) => list.filter((p) => p.id !== body.id), []);
-      await purge();
       return json({ ok: true });
     case 'reorderProducts': {
       const order = (body.ids || []).map(String);
@@ -420,7 +316,6 @@ export default handle(async (req, context) => {
         for (const p of list) { const i = order.indexOf(p.id); if (i >= 0) p.sort = i + 1; }
         return list;
       }, []);
-      await purge();
       return json({ ok: true });
     }
     case 'uploadImage':
@@ -428,10 +323,10 @@ export default handle(async (req, context) => {
     case 'importImages':
       return json({ ok: true, ...(await importImages()) });
     case 'settings':
-      return json({ ok: true, settings, defaults: DEFAULT_SETTINGS });
+      return json({ ok: true, settings: await getSettings(), defaults: DEFAULT_SETTINGS });
     case 'saveSettings': {
+      const settings = await getSettings();
       const next = await updateJSON('settings', (cur) => cleanSettings(body.settings || {}, { ...settings, ...cur }), {});
-      await purge();
       return json({ ok: true, settings: { ...DEFAULT_SETTINGS, ...next } });
     }
     case 'coupons':
@@ -446,11 +341,14 @@ export default handle(async (req, context) => {
     case 'blockCustomer': {
       const phone = normPhone(body.phone);
       if (!isPhone(phone)) return fail('Wrong phone number');
-      await updateJSON(`cust/${phone}`, (c) => ({ ...c, phone, blocked: Boolean(body.blocked) }), { phone, placed: 0, orders: [], recent: [] });
+      await updateCustomer(phone, (c) => ({ ...c, phone, blocked: Boolean(body.blocked) }), { phone, placed: 0, orders: [], recent: [] });
       return json({ ok: true });
     }
+    case 'messages':
+      return json({ ok: true, messages: await getJSON('messages', []) });
     case 'testEmail': {
-      const to = settings.notifyEmail || process.env.GMAIL_USER;
+      const settings = await getSettings();
+      const to = settings.notifyEmail || settings.email;
       if (!to) return fail('Set a notification email in Settings first.');
       const r = await sendMail({
         to,
@@ -461,14 +359,21 @@ export default handle(async (req, context) => {
       return r.ok ? json({ ok: true, to }) : fail('Email failed: ' + r.error, 502);
     }
     case 'backup': {
-      const [products, coupons, orderKeys, custKeys] = await Promise.all([getCatalog(), getCoupons(), listKeys('order/'), listKeys('cust/')]);
-      const orders = (await Promise.all(orderKeys.map((k) => getJSON(k)))).filter(Boolean);
-      const customers = (await Promise.all(custKeys.map((k) => getJSON(k)))).filter(Boolean);
-      return json({ ok: true, backup: { exportedAt: new Date().toISOString(), settings, products, coupons, orders, customers } });
+      const part = body.part || 'meta';
+      if (part === 'meta') {
+        const [settings, products, coupons, messages] = await Promise.all([getSettings(), getCatalog(), getCoupons(), getJSON('messages', [])]);
+        return json({ ok: true, settings, products, coupons, messages });
+      }
+      const page = Math.max(1, Number(body.page) || 1);
+      const table = part === 'customers' ? 'customers' : 'orders';
+      const orderBy = table === 'orders' ? 'num' : 'phone';
+      const rows = await all(`SELECT data FROM ${table} ORDER BY ${orderBy} LIMIT 200 OFFSET ?`, (page - 1) * 200);
+      return json({ ok: true, items: rows.map((r) => JSON.parse(r.data)), more: rows.length === 200 });
     }
+    case 'debugMails':
+      if (env().MAIL_DRY_RUN !== '1') return fail('Not available', 404);
+      return json({ ok: true, mails: await getJSON('debug/mails', []) });
     default:
       return fail('Unknown action', 400);
   }
 });
-
-export const config = { path: '/api/admin' };

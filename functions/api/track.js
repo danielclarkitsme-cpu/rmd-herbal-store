@@ -1,8 +1,7 @@
-import { getOrder, statusLabel } from '../lib/orders.mjs';
-import { handle, json, readBody, fail, normPhone, clean } from '../lib/util.mjs';
+import { getOrder, statusLabel } from '../../lib/orders.mjs';
+import { handle, json, readBody, normPhone, clean } from '../../lib/util.mjs';
 
-export default handle(async (req) => {
-  if (req.method !== 'POST') return fail('Use POST', 405);
+export const onRequestPost = handle(async (req) => {
   const body = await readBody(req, 5_000);
   const id = clean(body.orderId, 20).toUpperCase().replace(/\s+/g, '');
   const phone = normPhone(body.phone);
@@ -29,5 +28,3 @@ export default handle(async (req) => {
     },
   });
 });
-
-export const config = { path: '/api/track' };

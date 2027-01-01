@@ -1,0 +1,17 @@
+# Old Shopify links → new links (keeps ads and Google links working)
+/products/untitled-17sept_14-08  /products/torch  301
+/products/pennis-ring  /products/penis-ring  301
+/products/dildo-for-girls  /products/dildo-for-women  301
+/collections  /collections/all  301
+/collections/featured-products  /collections/all  301
+/collections/frontpage  /collections/all  301
+/account/*  /track  302
+/search  /collections/all  302
+/checkouts/*  /checkout  302
+/admin  /admin/  301
+
+# Pretty links
+/products/*  /product  200
+/collections/*  /shop  200
+/pages/about-us  /about  200
+/pages/contact  /contact  200
