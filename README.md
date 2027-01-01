@@ -2,9 +2,64 @@
 
 Ye aapki website hai: **store + COD checkout + backend + admin dashboard**, sab **Cloudflare Pages** par, **bina monthly fee** ke.
 
+- Live link: **https://rmd-herbal.pages.dev**
+- Dashboard: **https://rmd-herbal.pages.dev/admin** (password se login)
 - Customer order karega → order **database (Cloudflare D1)** me save hoga → aapko **Gmail par email** aayega.
-- Dashboard: `aapki-site/admin` (password se login)
 - Website ke pages aur photos ke liye Cloudflare me **koi credit ya bandwidth limit nahi** hai. Deploy bhi free hai.
+
+---
+
+## Abhi kya ho chuka hai ✅
+
+| Kaam | Status |
+|---|---|
+| Cloudflare database `rmd-herbal-db` (Asia Pacific) | ✅ Ban gaya, website se juda hai |
+| Cloudflare Pages project `rmd-herbal` (GitHub `rmd-herbal-store`, branch `main`) | ✅ Live |
+| 10 products, prices, 20% first-order discount, coupons, pages, redirects | ✅ Live site par check kiye |
+| Netlify ki auto-builds | ✅ Band (ab Netlify ke credits kharch nahi honge) |
+| Domain `rmdherbal.org.in` Cloudflare me add | ✅ Taiyar (Shopify wali settings copy ki hain) – nameserver badalna baaki |
+
+---
+
+## Aapke baaki kaam (jab password ho)
+
+### 1. Do password daaliye (zaroori)
+Cloudflare Dashboard → **Workers & Pages → rmd-herbal → Settings → Variables and secrets → + Add** (Type: **Secret**):
+
+| Name | Value |
+|---|---|
+| `ADMIN_PASSWORD` | Dashboard ka naya password (kam se kam 8 akshar, 12+ behtar) |
+| `GMAIL_APP_PASSWORD` | Gmail ka 16-akshar App Password, bina space ([yahan banaiye](https://myaccount.google.com/apppasswords) – furqanmalik5600@gmail.com se login karke) |
+| `SHIPROCKET_EMAIL` / `SHIPROCKET_PASSWORD` | Optional – Shiprocket API user |
+
+`GMAIL_USER` (furqanmalik5600@gmail.com) pehle se set hai.
+Save ke baad: **Deployments → sabse upar wala → ⋯ → Retry deployment** (ya Claude ko bol dijiye).
+
+> Password kabhi chat me ya kisi ko message me na bhejein.
+
+### 2. Test
+1. `rmd-herbal.pages.dev/admin` → login
+2. **Tools → Send a test email** → Gmail check karein (Spam folder bhi)
+3. Phone se ek test order → email + dashboard check → dashboard se test order delete
+
+### 3. Photos Shopify se copy (Shopify band karne se PEHLE)
+Dashboard → **Tools → Copy photos from Shopify**. Abhi photos Shopify ke server se aa rahi hain – Shopify band hone par wo hat sakti hain.
+
+### 4. Domain rmdherbal.org.in jodiye
+Domain abhi **GoDaddy** par hai aur Shopify ki taraf point karta hai.
+
+**Step A – GoDaddy me nameserver badliye** (ye abhi bhi kar sakte hain, Shopify site chalti rahegi):
+1. GoDaddy → **My Products → rmdherbal.org.in → DNS → Nameservers → Change Nameservers**
+2. **"I'll use my own nameservers"** chuniye, purane hata kar ye 2 daaliye:
+   - `bethany.ns.cloudflare.com`
+   - `theo.ns.cloudflare.com`
+3. Save. Agar GoDaddy **DNSSEC** on bataye, to pehle use off kijiye.
+4. 1–24 ghante me Cloudflare email karega ki domain **Active** ho gaya.
+
+**Step B – Nayi site ko domain par laiye** (password aur test ke BAAD):
+Cloudflare → **Workers & Pages → rmd-herbal → Custom domains → Set up a custom domain** → `rmdherbal.org.in`, phir `www.rmdherbal.org.in`. (Ya Claude ko bolein "domain jod do".) Cloudflare purani Shopify wali entries apne aap badal dega. HTTPS apne aap.
+
+**Step C – Shopify:** domain hatne ke baad Shopify se Orders/Customers/Products CSV export karke store band kar sakte hain.
 
 ---
 
@@ -17,49 +72,7 @@ Ye aapki website hai: **store + COD checkout + backend + admin dashboard**, sab 
 | Database | 50 lakh reads, 1 lakh writes / din, 5 GB | Bahut zyada |
 | Deploy (badlav) | 500 / mahina | Free |
 
-Limit roz raat 5:30 baje (India time) reset hoti hai. Agar kabhi roz 8,000 se zyada naye visitors aane lagein, to Cloudflare **Workers Paid** ($5/mahina) le sakte hain.
-
----
-
-## Setup (ek baar)
-
-### 1. Database banaiye
-Cloudflare Dashboard → **Storage & Databases → D1 SQL Database → Create** → naam `rmd-herbal-db` → Create.
-Database ka **ID** copy karke `wrangler.toml` me `database_id = "..."` ki jagah daaliye (ye kaam Claude ne kar diya hai).
-
-### 2. Website banaiye (GitHub se)
-Cloudflare Dashboard → **Workers & Pages → Create → Pages → Connect to Git** → GitHub → `rmd-herbal-store` repository →
-- Production branch: `main`
-- Build command: *(khaali)*
-- Build output directory: `public`
-→ **Save and Deploy**.
-
-### 3. Password daaliye (zaroori)
-Project → **Settings → Variables and Secrets → Add** (Type: **Secret**):
-
-| Name | Value |
-|---|---|
-| `ADMIN_PASSWORD` | Dashboard ka password (12+ akshar) |
-| `GMAIL_APP_PASSWORD` | Gmail ka 16-akshar App Password ([yahan banaiye](https://myaccount.google.com/apppasswords)) |
-| `SHIPROCKET_EMAIL` / `SHIPROCKET_PASSWORD` | Optional – Shiprocket API user |
-
-`GMAIL_USER` (furqanmalik5600@gmail.com) `wrangler.toml` me pehle se hai.
-Password daalne ke baad **Deployments → latest → ⋯ → Retry deployment**.
-
-### 4. Test
-1. `aapki-site.pages.dev/admin` → login
-2. **Tools → Send a test email** → Gmail check karein (Spam bhi)
-3. Phone se ek test order → email + dashboard check → test order delete
-
-### 5. Photos Shopify se copy (Shopify band karne se PEHLE)
-Dashboard → **Tools → Copy photos from Shopify**.
-
-### 6. Apna domain rmdherbal.org.in
-Cloudflare Pages par main domain (bina www) jodne ke liye domain ko Cloudflare me add karna hota hai:
-1. Cloudflare Dashboard → **Add a domain** → `rmdherbal.org.in` → Free plan.
-2. Cloudflare 2 nameservers dega. Domain provider (GoDaddy/Hostinger/Shopify) me purane nameservers hata kar ye 2 daaliye.
-3. Pages project → **Custom domains → Set up a domain** → `rmdherbal.org.in` (aur `www.rmdherbal.org.in`).
-4. 1–24 ghante me site aapke domain par chalu. HTTPS apne aap.
+Limit roz subah 5:30 baje (India time) reset hoti hai. Agar kabhi roz 8,000 se zyada naye visitors aane lagein, to Cloudflare **Workers Paid** ($5/mahina) le sakte hain.
 
 ---
 
@@ -98,11 +111,12 @@ public/              static site (HTML/CSS/JS), _redirects, _headers
   admin/             dashboard (single page app)
 functions/           Cloudflare Pages Functions: api/products, quote, order, track, contact, admin, img/*, sitemap.xml
 lib/                 D1 data layer, pricing, orders, mail (Gmail SMTP via worker-mailer), shiprocket, auth (Web Crypto)
-tools/build-pages.mjs  generates public/*.html from one layout
-tests/run-tests.mjs  end-to-end tests against `npx wrangler pages dev --binding MAIL_DRY_RUN=1 --binding ADMIN_PASSWORD=localtest123`
-wrangler.toml        Pages config + D1 binding
+tools/build-pages.mjs  generates public/*.html from one layout (Cloudflare build command: npm run build:pages)
+tests/run-tests.mjs  end-to-end tests against `npx wrangler@4 pages dev --binding MAIL_DRY_RUN=1 --binding ADMIN_PASSWORD=localtest123`
+wrangler.toml        Pages config + D1 binding (rmd-herbal-db)
 ```
 
+- Cloudflare account: Pages project `rmd-herbal`, D1 `rmd-herbal-db` (`a024321f-d741-478e-9366-e88a013a3657`), zone `rmdherbal.org.in`.
 - Prices are always recalculated on the server; the browser's total is checked and a changed total is shown before placing.
 - Order numbers (RMD1001…) come from an atomic counter in D1; safe for simultaneous orders.
 - Tables are created automatically on first request.
