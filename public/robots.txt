@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /admin/
+Disallow: /checkout
+Disallow: /cart
+Disallow: /thank-you
+Sitemap: https://rmdherbal.org.in/sitemap.xml

@@ -1,0 +1,10 @@
+{
+  "name": "RMD Herbal Dashboard",
+  "short_name": "RMD Orders",
+  "start_url": "/admin/",
+  "scope": "/admin/",
+  "display": "standalone",
+  "background_color": "#283f93",
+  "theme_color": "#283f93",
+  "icons": [{ "src": "/assets/img/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
