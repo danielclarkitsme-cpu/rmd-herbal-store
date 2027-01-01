@@ -125,7 +125,7 @@ pages['index.html'] = layout({
       </ul>
     </div>
     <div class="arch">
-      <img data-hero-img src="https://cdn.shopify.com/s/files/1/0636/0036/1585/files/rn-image_picker_lib_temp_574f8b86-b99a-4d1d-ba9b-486c69c47d08.jpg?width=900" alt="RMD Herbal product" width="880" height="1100" fetchpriority="high">
+      <img data-hero-img src="https://cdn.shopify.com/s/files/1/0636/0036/1585/files/WhatsApp_Image_2025-09-28_at_15.30.35_8e726623.jpg?width=900" alt="Dr. Malik, founder of RMD Herbal" width="880" height="1100" fetchpriority="high">
       <span class="arch-tag" data-first-offer>First order: <b>20% off</b></span>
     </div>
   </div>

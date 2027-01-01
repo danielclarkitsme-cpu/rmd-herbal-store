@@ -110,7 +110,7 @@ export const DEFAULT_SETTINGS = {
   storeName: 'RMD Herbal',
   founderName: 'Dr. Malik',
   founderImage: img('WhatsApp_Image_2025-09-28_at_15.30.35_8e726623.jpg'),
-  heroImage: tmp('574f8b86-b99a-4d1d-ba9b-486c69c47d08'),
+  heroImage: img('WhatsApp_Image_2025-09-28_at_15.30.35_8e726623.jpg'),
   phone: '9412572226',
   whatsapp: '919412572226',
   email: 'furqanmalik5600@gmail.com',
