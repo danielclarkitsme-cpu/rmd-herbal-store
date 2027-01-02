@@ -388,6 +388,39 @@ h1, h2, h3 { line-height: 1.15; margin: 0; }
 .secure-line { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 14px; margin-top: 12px; text-align: center; }
 .secure-line svg { width: 16px; height: 16px; flex: none; }
 
+/* ---------- COD form (icon fields, green buy button) ---------- */
+.co-fields { display: grid; gap: 18px; }
+.co-form .field label { font-size: 17px; font-weight: 800; color: #111; margin-bottom: 8px; }
+.req { color: #e11d48; margin-left: 2px; }
+.ig { display: flex; align-items: stretch; border: 1.5px solid #c9ced6; border-radius: 10px; background: #fff; overflow: hidden; }
+.ig:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(51, 79, 180, 0.18); }
+.ig .ic { flex: none; width: 56px; display: grid; place-items: center; background: #e8eaee; border-right: 1.5px solid #c9ced6; color: #1f2328; }
+.ig .ic svg { width: 24px; height: 24px; }
+.ig .ic-hash { font-size: 21px; font-weight: 600; }
+.field .ig input { border: 0; border-radius: 0; box-shadow: none; padding: 15px 14px; font-size: 17px; min-width: 0; flex: 1; background: transparent; }
+.field .ig input:focus { box-shadow: none; border: 0; }
+.field .ig input::placeholder { color: #6b7280; }
+.field.bad .ig { border-color: #b00020; }
+.field.bad .ig input { border: 0; }
+.field select.sel {
+  appearance: none; -webkit-appearance: none; border: 1.5px solid #c9ced6; border-radius: 10px; padding: 15px 46px 15px 16px; font-size: 17px; color: #111;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 16px center / 18px;
+}
+.field.bad select.sel { border-color: #b00020; }
+.city-other { margin-top: 10px; }
+.buy-btn {
+  width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 4px;
+  background: #22c55e; color: #fff; border: 0; border-radius: 8px; padding: 18px 16px; font-size: 19px; font-weight: 800; letter-spacing: 0.01em;
+  box-shadow: 0 6px 16px rgba(34, 197, 94, 0.35); cursor: pointer;
+}
+.buy-btn:hover { background: #16a34a; }
+.buy-btn:focus-visible { outline: 3px solid #14532d; outline-offset: 3px; }
+.buy-btn:disabled { opacity: 0.7; cursor: default; }
+.buy-btn svg { width: 24px; height: 24px; flex: none; }
+.co-form .secure-line { margin-top: 0; }
+@media (max-width: 920px) { .co-layout > aside { order: -1; } body[data-page='checkout'] .wa-float { display: none; } }
+@media (max-width: 420px) { .buy-btn { font-size: 17px; padding: 17px 12px; } .ig .ic { width: 50px; } }
+
 /* ---------- thank you & track ---------- */
 .ty { max-width: 640px; margin: 0 auto; padding: 48px 0 72px; text-align: center; }
 .ty-mark { width: 74px; height: 74px; border-radius: 50%; background: var(--ok); color: #fff; display: grid; place-items: center; margin: 0 auto 20px; }

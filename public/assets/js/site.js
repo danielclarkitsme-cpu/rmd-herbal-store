@@ -410,6 +410,18 @@
     render();
   };
 
+  const STATES = ['Andaman and Nicobar Islands', 'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chandigarh', 'Chhattisgarh', 'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jammu and Kashmir', 'Jharkhand', 'Karnataka', 'Kerala', 'Ladakh', 'Lakshadweep', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Puducherry', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal'];
+  const STATE_ALIAS = { orissa: 'Odisha', pondicherry: 'Puducherry', chattisgarh: 'Chhattisgarh', chhatisgarh: 'Chhattisgarh', uttaranchal: 'Uttarakhand', newdelhi: 'Delhi', nctofdelhi: 'Delhi', dadraandnagarhaveli: 'Dadra and Nagar Haveli and Daman and Diu', damananddiu: 'Dadra and Nagar Haveli and Daman and Diu' };
+  const normState = (v) => String(v || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z]/g, '');
+  const matchState = (v) => STATES.find((s) => normState(s) === normState(v)) || STATE_ALIAS[normState(v)] || '';
+  const FI = {
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="10" r="3.2"/><path d="M5.9 18.5a7.4 7.4 0 0 1 12.2 0"/></svg>',
+    phone: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.6A2.6 2.6 0 1 1 12 6.4a2.6 2.6 0 0 1 0 5.2Z"/></svg>',
+    bag: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 7V6a4 4 0 0 1 8 0v1h2.2a1 1 0 0 1 1 .92l1 12A1 1 0 0 1 19.2 21H4.8a1 1 0 0 1-1-1.08l1-12A1 1 0 0 1 5.8 7H8Zm2 0h4V6a2 2 0 1 0-4 0v1Zm-1 3.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>',
+  };
+  const rs = (n) => 'Rs. ' + (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
   pages.checkout = async (cat) => {
     const root = $('#checkout-root');
     const lines = cartLines(cat);
@@ -424,27 +436,35 @@
     }
     let token = sess.get('rmd_ct');
     if (!token) { token = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).replace(/-/g, '').slice(0, 32); sess.set('rmd_ct', token); }
-    const saved = store.get('rmd_me', null);
-    track('InitiateCheckout', { value: lines.reduce((a, l) => a + l.price * l.qty, 0), currency: 'INR', num_items: lines.reduce((a, l) => a + l.qty, 0) });
+    store.set('rmd_me', null);
+    const startTotal = lines.reduce((a, l) => a + l.price * l.qty, 0);
+    track('InitiateCheckout', { value: startTotal, currency: 'INR', num_items: lines.reduce((a, l) => a + l.qty, 0) });
 
-    root.innerHTML = `<form class="two-col" id="co-form" novalidate>
-      <section class="panel">
+    const req = '<span class="req" aria-hidden="true">*</span>';
+    root.innerHTML = `<form class="two-col co-layout" id="co-form" novalidate>
+      <section class="panel co-form">
         <h2>Delivery details</h2>
         <div id="co-error" class="form-error" hidden></div>
-        <div class="form-grid">
-          <div class="field full" data-f="name"><label for="f-name">Full name</label><input id="f-name" name="name" autocomplete="name" required maxlength="80"><div class="err"></div></div>
-          <div class="field" data-f="phone"><label for="f-phone">Mobile number</label><div class="phone-wrap"><span>+91</span><input id="f-phone" name="phone" inputmode="numeric" autocomplete="tel-national" maxlength="14" required placeholder="10-digit number"></div><div class="err"></div><div class="hint">We call or WhatsApp on this number to confirm.</div></div>
-          <div class="field" data-f="altPhone"><label for="f-alt">Alternate number <small>(optional)</small></label><input id="f-alt" name="altPhone" inputmode="numeric" maxlength="14"><div class="err"></div></div>
-          <div class="field full" data-f="line1"><label for="f-line1">House no., building, street</label><input id="f-line1" name="line1" autocomplete="address-line1" required maxlength="200"><div class="err"></div></div>
-          <div class="field full" data-f="line2"><label for="f-line2">Area, colony, village <small>(optional)</small></label><input id="f-line2" name="line2" autocomplete="address-line2" maxlength="200"><div class="err"></div></div>
-          <div class="field" data-f="pincode"><label for="f-pin">Pincode</label><input id="f-pin" name="pincode" inputmode="numeric" autocomplete="postal-code" maxlength="6" required><div class="err"></div><div class="hint" id="pin-hint"></div></div>
-          <div class="field" data-f="landmark"><label for="f-land">Landmark <small>(optional)</small></label><input id="f-land" name="landmark" maxlength="120"><div class="err"></div></div>
-          <div class="field" data-f="city"><label for="f-city">City / District</label><input id="f-city" name="city" autocomplete="address-level2" required maxlength="60"><div class="err"></div></div>
-          <div class="field" data-f="state"><label for="f-state">State</label><input id="f-state" name="state" autocomplete="address-level1" required maxlength="60"><div class="err"></div></div>
-          <div class="field full" data-f="email"><label for="f-email">Email <small>(optional, for order updates)</small></label><input id="f-email" name="email" type="email" autocomplete="email" maxlength="120"><div class="err"></div></div>
-          <div class="field full"><label for="f-note">Note for us <small>(optional)</small></label><textarea id="f-note" name="note" rows="2" maxlength="300" placeholder="For example: call before delivery"></textarea></div>
+        <div class="co-fields">
+          <div class="field" data-f="name"><label for="f-name">Full Name${req}</label>
+            <div class="ig"><span class="ic">${FI.user}</span><input id="f-name" name="name" autocomplete="name" required maxlength="80" placeholder="First and Last name"></div><div class="err"></div></div>
+          <div class="field" data-f="phone"><label for="f-phone">Mobile Number${req}</label>
+            <div class="ig"><span class="ic">${FI.phone}</span><input id="f-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" required placeholder="Mobile Number"></div><div class="err"></div></div>
+          <div class="field" data-f="line1"><label for="f-line1">Complete Full Address${req}</label>
+            <div class="ig"><span class="ic">${FI.pin}</span><input id="f-line1" name="line1" autocomplete="street-address" required maxlength="200" placeholder="House No. / Building Name / Street"></div><div class="err"></div></div>
+          <div class="field" data-f="landmark"><label for="f-land">Landmark (Famous Spot Nearby)</label>
+            <div class="ig"><span class="ic">${FI.pin}</span><input id="f-land" name="landmark" maxlength="120" placeholder="Nearby School, Hospital, Shop ..."></div><div class="err"></div></div>
+          <div class="field" data-f="pincode"><label for="f-pin">Pincode${req}</label>
+            <div class="ig"><span class="ic ic-hash" aria-hidden="true">#</span><input id="f-pin" name="pincode" inputmode="numeric" autocomplete="postal-code" maxlength="6" required placeholder="Enter 6 Digit Pincode"></div><div class="err"></div><div class="hint" id="pin-hint"></div></div>
+          <div class="field" data-f="state"><label for="f-state">State${req}</label>
+            <select id="f-state" name="state" class="sel" required autocomplete="address-level1"><option value="">State</option>${STATES.map((x) => `<option>${esc(x)}</option>`).join('')}</select><div class="err"></div></div>
+          <div class="field" data-f="city"><label for="f-city">City${req}</label>
+            <select id="f-city" class="sel" required><option value="">City</option><option value="__other">My city is not listed – type it</option></select>
+            <div class="ig city-other" id="city-other" hidden><span class="ic">${FI.pin}</span><input id="f-city-other" autocomplete="address-level2" maxlength="60" placeholder="Type your city / district"></div>
+            <div class="hint" id="city-hint">Enter your pincode and we fill your city.</div><div class="err"></div></div>
           <div class="hp" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
-          <label class="full" style="display:flex;gap:10px;align-items:center;font-size:15px"><input type="checkbox" id="f-save" ${saved ? 'checked' : ''}> Save my details on this phone for next time</label>
+          <button class="buy-btn" type="submit" id="co-submit">${FI.bag}<span>BUY IT NOW - ${rs(startTotal)}</span></button>
+          <p class="secure-line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Cash on delivery. Plain parcel. Your details are only shared with the courier.</p>
         </div>
       </section>
       <aside class="panel">
@@ -454,19 +474,19 @@
         <div class="coupon-row"><input id="f-coupon" placeholder="Coupon code" maxlength="30" autocomplete="off"><button type="button" id="coupon-apply">Apply</button></div>
         <p class="coupon-msg" id="coupon-msg" hidden></p>
         <div id="co-sum"></div>
-        <div class="cod-box">${ICON.check}<div><b>Cash on delivery</b><span>Pay in cash to the delivery person when the parcel arrives. No online payment needed.</span></div></div>
-        <button class="btn btn-primary btn-block" type="submit" id="co-submit">Place order</button>
-        <p class="secure-line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Plain parcel. Your details are only shared with the courier.</p>
       </aside>
     </form>`;
 
     const form = $('#co-form');
     const f = (n) => form.elements[n];
-    if (saved) for (const k of ['name', 'phone', 'altPhone', 'line1', 'line2', 'landmark', 'pincode', 'city', 'state', 'email']) if (saved[k]) f(k).value = saved[k];
+    const citySel = $('#f-city');
+    const cityOther = $('#f-city-other');
+    const stateSel = $('#f-state');
 
     let lastQuote = null;
     let coupon = '';
     let quoteSeq = 0;
+    let placing = false;
     const cleanPhone = (v) => { let p = String(v || '').replace(/\D/g, ''); if (p.length === 12 && p.startsWith('91')) p = p.slice(2); if (p.length === 11 && p.startsWith('0')) p = p.slice(1); return p; };
 
     async function refreshQuote() {
@@ -482,6 +502,14 @@
       } catch {
         if (seq === quoteSeq) showError('Could not load prices. Check your internet and refresh the page.');
       }
+    }
+
+    function setButton() {
+      const btn = $('#co-submit');
+      const q = lastQuote;
+      if (placing) { btn.disabled = true; btn.innerHTML = `${FI.bag}<span>Placing your order…</span>`; return; }
+      btn.disabled = Boolean(q && q.minOrderError);
+      btn.innerHTML = `${FI.bag}<span>${q && q.minOrderError ? esc(q.minOrderError) : `BUY IT NOW - ${rs(q ? q.total : startTotal)}`}</span>`;
     }
 
     function renderSummary() {
@@ -501,9 +529,7 @@
         if (q.coupon) { msg.className = 'coupon-msg ok'; msg.textContent = `Coupon ${q.coupon} applied.`; }
         else { msg.className = 'coupon-msg bad'; msg.textContent = q.couponError || 'This coupon did not apply.'; }
       } else msg.hidden = true;
-      const btn = $('#co-submit');
-      btn.disabled = Boolean(q.minOrderError);
-      btn.textContent = q.minOrderError || `Place order – pay ${rupees(q.total)} on delivery`;
+      setButton();
     }
 
     function showError(msg) {
@@ -527,56 +553,83 @@
     $('#coupon-apply').addEventListener('click', () => { coupon = $('#f-coupon').value.trim().toUpperCase(); refreshQuote(); });
     $('#f-coupon').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#coupon-apply').click(); } });
 
-    let autoCity = '';
-    let autoState = '';
+    // City: a list from the pincode, or the customer types it.
+    function setCities(list) {
+      const uniq = [...new Set(list.map((c) => String(c || '').trim()).filter((c) => c && c.toUpperCase() !== 'NA'))];
+      citySel.innerHTML = `<option value="">City</option>${uniq.map((c) => `<option>${esc(c)}</option>`).join('')}<option value="__other">My city is not listed – type it</option>`;
+      if (uniq.length) citySel.value = uniq[0];
+      syncCity();
+    }
+    function syncCity() {
+      const other = citySel.value === '__other';
+      $('#city-other').hidden = !other;
+      if (other) cityOther.focus();
+    }
+    form.addEventListener('input', (e) => { const box = e.target.closest('[data-f]'); if (box && box.classList.contains('bad')) setFieldError(box.dataset.f, ''); });
+    citySel.addEventListener('change', () => { syncCity(); setFieldError('city', ''); });
+    stateSel.addEventListener('change', () => setFieldError('state', ''));
+    const cityValue = () => (citySel.value === '__other' ? cityOther.value.trim() : citySel.value);
+
+    let pinSeq = 0;
     f('pincode').addEventListener('input', async () => {
       const pin = f('pincode').value.replace(/\D/g, '').slice(0, 6);
       f('pincode').value = pin;
       const hint = $('#pin-hint');
       if (pin.length !== 6) { hint.textContent = ''; return; }
+      const seq = ++pinSeq;
       hint.textContent = 'Checking pincode…';
       try {
         const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`).then((r) => r.json());
-        const po = res && res[0] && res[0].Status === 'Success' && res[0].PostOffice && res[0].PostOffice[0];
-        if (po) {
-          if (!f('city').value || f('city').value === autoCity) { f('city').value = po.District; autoCity = po.District; }
-          if (!f('state').value || f('state').value === autoState) { f('state').value = po.State; autoState = po.State; }
+        if (seq !== pinSeq) return;
+        const offices = (res && res[0] && res[0].Status === 'Success' && res[0].PostOffice) || [];
+        if (offices.length) {
+          const po = offices[0];
+          let st = matchState(po.State);
+          if (!st && po.State) { stateSel.insertAdjacentHTML('beforeend', `<option>${esc(po.State)}</option>`); st = po.State; }
+          if (st) stateSel.value = st;
+          setCities([po.District, ...offices.map((o) => o.Block)]);
+          $('#city-hint').textContent = '';
+          setFieldError('state', ''); setFieldError('city', ''); setFieldError('pincode', '');
           hint.textContent = `${po.District}, ${po.State}`;
-        } else hint.textContent = 'We could not find this pincode. Please check it, or type your city and state.';
-      } catch { hint.textContent = ''; }
+        } else {
+          hint.textContent = 'We could not find this pincode. Please check it, or choose your state and type your city.';
+          setCities([]);
+        }
+      } catch {
+        if (seq === pinSeq) { hint.textContent = ''; $('#city-hint').textContent = 'Choose "My city is not listed" and type your city.'; }
+      }
     });
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (placing) return;
       showError('');
-      ['name', 'phone', 'altPhone', 'line1', 'pincode', 'city', 'state', 'email'].forEach((n) => setFieldError(n, ''));
+      ['name', 'phone', 'line1', 'pincode', 'city', 'state'].forEach((n) => setFieldError(n, ''));
       const data = Object.fromEntries(new FormData(form).entries());
+      data.city = cityValue();
+      data.state = stateSel.value;
       const phone = cleanPhone(data.phone);
-      const alt = cleanPhone(data.altPhone);
       const errs = {};
       if (String(data.name).trim().length < 2) errs.name = 'Please enter your full name.';
       if (!/^[6-9]\d{9}$/.test(phone)) errs.phone = 'Please enter a valid 10-digit mobile number.';
-      if (alt && !/^[6-9]\d{9}$/.test(alt)) errs.altPhone = 'This alternate number does not look right.';
-      if (String(data.line1).trim().length < 6) errs.line1 = 'Please enter your house number and street.';
+      if (String(data.line1).trim().length < 6) errs.line1 = 'Please enter your complete address (house no., street, area).';
       if (!/^[1-9]\d{5}$/.test(data.pincode)) errs.pincode = 'Please enter a valid 6-digit pincode.';
-      if (!String(data.city).trim()) errs.city = 'Please enter your city.';
-      if (!String(data.state).trim()) errs.state = 'Please enter your state.';
-      if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(data.email)) errs.email = 'This email does not look right.';
+      if (!data.state) errs.state = 'Please choose your state.';
+      if (!data.city) errs.city = citySel.value === '__other' ? 'Please type your city.' : 'Please choose your city.';
       if (Object.keys(errs).length) {
         Object.entries(errs).forEach(([k, v]) => setFieldError(k, v));
-        form.querySelector('.field.bad input')?.focus();
+        form.querySelector('.field.bad input, .field.bad select')?.focus();
         return;
       }
       if (!lastQuote || cleanPhone(f('phone').value) !== phone) await refreshQuote();
-      const btn = $('#co-submit');
-      btn.disabled = true;
-      btn.textContent = 'Placing your order…';
+      placing = true;
+      setButton();
       const payload = {
-        customer: { name: data.name, phone, altPhone: alt, email: data.email },
-        address: { line1: data.line1, line2: data.line2, landmark: data.landmark, city: data.city, state: data.state, pincode: data.pincode },
+        customer: { name: data.name, phone, altPhone: '', email: '' },
+        address: { line1: data.line1, line2: '', landmark: data.landmark, city: data.city, state: data.state, pincode: data.pincode },
         items: cart.items(),
         coupon,
-        note: data.note,
+        note: '',
         website: data.website,
         clientToken: token,
         expectedTotal: lastQuote ? lastQuote.total : undefined,
@@ -585,24 +638,23 @@
         const res = await fetch('/api/order', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
         const r = await res.json();
         if (!r.ok) {
+          placing = false;
           if (r.fields) Object.entries(r.fields).forEach(([k, v]) => setFieldError(k, v));
-          if (r.priceChanged && r.quote) { lastQuote = r.quote; renderSummary(); }
+          if (r.priceChanged && r.quote) lastQuote = r.quote;
           showError(r.error || 'Order could not be placed. Please try again.');
-          btn.disabled = false;
           renderSummary();
+          setButton();
           return;
         }
-        if ($('#f-save').checked) store.set('rmd_me', { name: data.name, phone, altPhone: alt, line1: data.line1, line2: data.line2, landmark: data.landmark, pincode: data.pincode, city: data.city, state: data.state, email: data.email });
-        else store.set('rmd_me', null);
         sess.set('rmd_last_order', r.order);
         sess.del('rmd_ct');
         cart.clear();
         track('Purchase', { value: r.order.total, currency: 'INR', content_type: 'product', content_ids: r.order.items.map((i) => i.sku), num_items: r.order.items.reduce((a, i) => a + i.qty, 0) }, { eventID: r.order.id });
         location.href = `/thank-you?order=${encodeURIComponent(r.order.id)}`;
       } catch {
+        placing = false;
         showError('No internet connection. Your order was not placed yet. Please try again.');
-        btn.disabled = false;
-        renderSummary();
+        setButton();
       }
     });
 

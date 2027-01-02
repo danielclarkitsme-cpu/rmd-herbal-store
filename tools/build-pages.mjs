@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const V = '20270101';
+const V = '20270102';
 const SITE = 'https://rmdherbal.org.in';
 
 const ICON = {
