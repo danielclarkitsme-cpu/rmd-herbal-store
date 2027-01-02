@@ -2,8 +2,8 @@
 
 Ye aapki website hai: **store + COD checkout + backend + admin dashboard**, sab **Cloudflare Pages** par, **bina monthly fee** ke.
 
-- Live link: **https://rmd-herbal.pages.dev**
-- Dashboard: **https://rmd-herbal.pages.dev/admin** (password se login)
+- Live link: **https://rmdherbal.org.in** (backup link: https://rmd-herbal.pages.dev)
+- Dashboard: **https://rmdherbal.org.in/admin** (password se login)
 - Customer order karega → order **database (Cloudflare D1)** me save hoga → aapko **Gmail par email** aayega.
 - Website ke pages aur photos ke liye Cloudflare me **koi credit ya bandwidth limit nahi** hai. Deploy bhi free hai.
 
@@ -17,11 +17,12 @@ Ye aapki website hai: **store + COD checkout + backend + admin dashboard**, sab 
 | Cloudflare Pages project `rmd-herbal` (GitHub `rmd-herbal-store`, branch `main`) | ✅ Live |
 | 10 products, prices, 20% first-order discount, coupons, pages, redirects | ✅ Live site par check kiye |
 | Netlify ki auto-builds | ✅ Band (ab Netlify ke credits kharch nahi honge) |
-| Domain `rmdherbal.org.in` Cloudflare me add | ✅ Shopify wali saari settings copy ki; GoDaddy me nameserver Cloudflare ke kar diye (1 Jan 2027) |
+| Domain `rmdherbal.org.in` | ✅ Nayi site par live (2 Jan 2027). `www` aur `http` apne aap `https://rmdherbal.org.in` par jaate hain |
+| Admin password, Gmail email alerts, photos copy | ✅ Ho gaya (2 Jan 2027) |
 
 ---
 
-## Aapke baaki kaam (jab password ho)
+## Setup ke steps (ab sab ho chuke hain, sirf test order aur Shopify band karna baaki)
 
 ### 1. Do password daaliye (zaroori)
 Cloudflare Dashboard → **Workers & Pages → rmd-herbal → Settings → Variables and secrets → + Add** (Type: **Secret**):
@@ -56,7 +57,7 @@ Domain abhi **GoDaddy** par hai aur Shopify ki taraf point karta hai.
 3. Save. Agar GoDaddy **DNSSEC** on bataye, to pehle use off kijiye.
 4. 1–24 ghante me Cloudflare email karega ki domain **Active** ho gaya.
 
-**Step B – Nayi site ko domain par laiye** (password aur test ke BAAD):
+**Step B – Nayi site ko domain par laiye** ✅ *Ho gaya (2 Jan 2027).*
 Cloudflare → **Workers & Pages → rmd-herbal → Custom domains → Set up a custom domain** → `rmdherbal.org.in`, phir `www.rmdherbal.org.in`. (Ya Claude ko bolein "domain jod do".) Cloudflare purani Shopify wali entries apne aap badal dega. HTTPS apne aap.
 
 **Step C – Shopify:** domain hatne ke baad Shopify se Orders/Customers/Products CSV export karke store band kar sakte hain.
